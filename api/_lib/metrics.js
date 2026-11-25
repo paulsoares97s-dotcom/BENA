@@ -337,7 +337,7 @@ async function partnerMetrics(p) {
   const lastLive = Object.keys(funnelLive).sort().pop();
 
   return {
-    partner: { slug: p.slug, name: p.name },
+    partner: { slug: p.slug, name: p.name, archive: Boolean(p.archive) },
     today,
     params: { objectifQuinzaine: params.objectifQuinzaine, objectifMois, pctPartner: params.pctPartner, minMensuel: params.minMensuel,
       rate: params.rate, fixes: params.fixes, variables: params.variables },
@@ -418,6 +418,8 @@ function agencyView(list) {
   }
   anomalies.sort((a, b) => b.gravite - a.gravite || (a.date < b.date ? 1 : -1));
   const sum = k => round(partners.reduce((s, p) => s + (p.mois[k] || 0), 0));
+  // Un partenaire parti (« historique ») garde son CA dans les totaux, mais plus d'objectif.
+  const actifs = partners.filter(p => !p.partner.archive);
   const payoutMap = {};
   partners.forEach(p => p.encaissements.forEach(e => {
     const x = payoutMap[e.key] || (payoutMap[e.key] = { key: e.key, date: e.date, start: e.start, end: e.end, enCours: e.enCours, montant: 0, attente: 0, detail: [] });
@@ -427,12 +429,12 @@ function agencyView(list) {
   return {
     today,
     total: {
-      ca: sum('ca'), objectif: sum('objectif'), attente: sum('attente'), frais: sum('frais'), benefice: sum('benefice'),
+      ca: sum('ca'), objectif: round(actifs.reduce((s, p) => s + (p.mois.objectif || 0), 0)), attente: sum('attente'), frais: sum('frais'), benefice: sum('benefice'),
       partenaires: sum('partner'), agence: sum('agence'), depots: sum('depots'),
       caJour: round(partners.reduce((s, p) => s + p.jour.ca, 0)),
       quinzaine: {
         ca: round(partners.reduce((s, p) => s + p.quinzaine.ca, 0)),
-        objectif: round(partners.reduce((s, p) => s + p.quinzaine.objectif, 0)),
+        objectif: round(actifs.reduce((s, p) => s + p.quinzaine.objectif, 0)),
         attente: round(partners.reduce((s, p) => s + p.quinzaine.attente, 0)),
         depots: partners.reduce((s, p) => s + p.quinzaine.depots, 0)
       }

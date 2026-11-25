@@ -536,7 +536,10 @@ function fail(e) {
 // RENDU
 // ============================================================================
 const isAgency = () => S.data && S.data.mode === 'agence';
-const cur = () => isAgency() ? S.data.partners[S.pi] : S.data;
+// Partenaire parti (« historique ») : visible seulement dans l'onglet Historique.
+const shown = i => { const x = S.data.partners[i]; return x && (!x.partner.archive || S.page === 'histo'); };
+function fixPi() { if (isAgency() && !shown(S.pi)) { const i = S.data.partners.findIndex((x, k) => shown(k)); if (i >= 0) S.pi = i; } }
+const cur = () => { if (!isAgency()) return S.data; fixPi(); return S.data.partners[S.pi]; };
 function render() {
   if (!S.data) return;
   const ag = isAgency();
@@ -569,7 +572,7 @@ function header() {
   const tabs = document.getElementById('tabs');
   tabs.hidden = !(ag && !onAg);
   if (!tabs.hidden) {
-    tabs.innerHTML = S.data.partners.map((x, i) => '<button class="tab' + (i === S.pi ? ' on' : '') + '" data-pi="' + i + '">' + esc(short(x.partner.name)) + '</button>').join('');
+    tabs.innerHTML = S.data.partners.map((x, i) => shown(i) ? '<button class="tab' + (i === S.pi ? ' on' : '') + '" data-pi="' + i + '">' + esc(short(x.partner.name)) + '</button>' : '').join('');
     tabs.querySelectorAll('[data-pi]').forEach(b => b.onclick = () => { S.pi = +b.dataset.pi; S.depLimit = 10; render(); scrollTo({ top: 0, behavior: 'smooth' }); });
   }
 }
@@ -821,7 +824,7 @@ function histo(p) {
 
 // ---------- AGENCE ----------
 function agency() {
-  const d = S.data, t = d.total, tq = t.quinzaine || { ca: 0, objectif: 0 }, p0 = d.partners[0];
+  const d = S.data, t = d.total, tq = t.quinzaine || { ca: 0, objectif: 0 }, p0 = d.partners.find(x => !x.partner.archive) || d.partners[0];
   let h = '';
   if (p0) {
     const q0 = p0.quinzaine;
@@ -835,6 +838,7 @@ function agency() {
     h += payHTML('ag', d.prochainEncaissement, d.today);
   }
   h += '<div class="sh rv"><h2>Partenaires</h2><span>quinzaine</span></div><div class="carousel rv">' + d.partners.map((p, i) => {
+    if (p.partner.archive) return '';
     const q = p.quinzaine;
     return '<button class="pc" data-open="' + i + '"><div class="pc-h"><span class="pc-n">' + esc(short(p.partner.name)) + '</span>' + pace(q.statut) + '</div>' +
       '<div class="pc-v">' + amt(q.ca) + '</div><div class="meter"><b data-w="' + Math.min(100, q.ca / (q.objectif || 1) * 100) + '%"></b><i style="left:calc(' + Math.min(100, q.ecoules / q.jours * 100) + '% - 1px)"></i></div>' +

@@ -16,7 +16,10 @@ async function partners() {
       slug: asText(r[0]).toLowerCase(), name: asText(r[1]), token: asText(r[2]),
       finance: asText(r[3]), live: asText(r[4]), statut: asText(r[5]).toLowerCase(), telegram: asText(r[6])
     }))
-    .filter(p => p.finance && p.statut === 'actif');
+    // « historique » = partenaire parti : ses dépôts restent comptés côté agence (quinzaine, encaissements,
+    // Historique), mais il disparaît de l'Accueil et son lien personnel ne marche plus.
+    .filter(p => p.finance && (p.statut === 'actif' || p.statut === 'historique'))
+    .map(p => Object.assign(p, { archive: p.statut === 'historique' }));
   cache = { at: Date.now(), list };
   return list;
 }
@@ -24,7 +27,7 @@ async function partners() {
 async function byToken(token) {
   const list = await partners();
   if (!token) return null; // plus d'accès sans lien personnel
-  return list.find(p => p.token === token) || null;
+  return list.find(p => p.token === token && !p.archive) || null;
 }
 
 module.exports = { partners, byToken };
