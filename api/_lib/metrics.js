@@ -122,6 +122,28 @@ function readLives(rows) {
   return out;
 }
 
+// ---------- Rente (rebate) ----------
+// Onglet « Rebate » du fichier Telegram Tracking : une ligne par relevé du portail broker
+// (date, total affiché, gagné depuis le relevé précédent). La rente d'un mois = somme des gains datés dans ce mois.
+// On vérifie le titre de l'onglet : la lecture publique renvoie le 1er onglet du fichier quand « Rebate » n'existe pas.
+const RENTE_PAR_LOT = 6; // $ par lot tradé (rapport « Ton mois »)
+function readRebate(rows) {
+  rows = rows || [];
+  if (!rows.length || !norm(rows[0] && rows[0][0]).startsWith('rebate')) return null;
+  const head = rows.findIndex(r => r && norm(r[0]) === 'date');
+  if (head < 0) return null;
+  const parMois = {};
+  let dernier = null;
+  for (let i = head + 1; i < rows.length; i++) {
+    const r = rows[i], d = r && asDate(r[0]);
+    if (!d) continue;
+    const gain = asNumber(r[2]);
+    parMois[d.slice(0, 7)] = (parMois[d.slice(0, 7)] || 0) + gain;
+    if (!dernier || d > dernier) dernier = d;
+  }
+  return { parMois, dernierReleve: dernier };
+}
+
 // ---------- Agrégats ----------
 const short = n => String(n || '').replace(/\s*\(.*\)\s*/, '').trim() || n;
 const round = n => Math.round(n * 100) / 100;
@@ -150,12 +172,19 @@ function readCompta(rows) {
 
 function monthEconomics(deps, params, month) {
   const c = params.compta && params.compta[month.key];
+  const rente = round((params.rebate && params.rebate.parMois[month.key]) || 0);
   if (c) {
     const pct = c.pct || params.pctPartner;
-    const benefice = c.caRecu - c.tresorerie + c.attenduNonRecu; // base partagée (reçu net + attendu en estimation)
-    const partner = c.partEstimee;
+    // Le rebate déjà payé par le broker est dans « reçu » (surplus par rapport au CPA payé) : on n'ajoute à
+    // l'estimation que la rente pas encore encaissée. Mois « Complet » : tout est reçu, rien à ajouter.
+    const clos = norm(c.statut).startsWith('complet');
+    const surplus = Math.max(0, c.caRecu - (c.caAttendu - c.attenduNonRecu));
+    const renteAttendue = clos ? 0 : round(Math.max(0, rente - surplus));
+    const benefice = c.caRecu - c.tresorerie + c.attenduNonRecu + renteAttendue; // base partagée (reçu net + attendu en estimation)
+    const partner = c.partEstimee + pct * renteAttendue;
     return {
-      ca: round(c.caAttendu), caRecu: round(c.caRecu), tresorerie: round(c.tresorerie), attenduNonRecu: round(c.attenduNonRecu),
+      ca: round(c.caAttendu + rente), cpa: round(c.caAttendu), rente, renteAttendue,
+      caRecu: round(c.caRecu), tresorerie: round(c.tresorerie), attenduNonRecu: round(c.attenduNonRecu),
       statutCompta: c.statut, pct, verse: round(c.verse), reste: round(c.reste),
       frais: round(c.tresorerie), fraisFixes: round(c.tresorerie), fraisVariables: 0,
       benefice: round(benefice), partner: round(partner), minimumApplique: false,
@@ -271,14 +300,16 @@ function anomaliesFor(deps, today, partnerName, cutoff) {
 // ---------- Point d'entrée : un partenaire ----------
 async function partnerMetrics(p) {
   const today = todayIso();
-  const [fin, tg, live] = await Promise.all([
+  const [fin, tg, reb, live] = await Promise.all([
     readTabs(p.finance, ['Paramètres', ...BROKERS, 'Compta']),
     p.telegram ? readTabs(p.telegram, ['Saisie']).catch(e => ({ _err: String(e.message || e) })) : { _err: 'aucun fichier Telegram' },
+    p.telegram ? readTabs(p.telegram, ['Rebate']).catch(() => ({})) : {},
     p.live ? readTabs(p.live, ['Saisie']).catch(e => ({ _err: String(e.message || e) })) : { _err: 'aucun fichier Live' }
   ]);
   const sourceIssues = { telegram: tg._err || ((tg.Saisie || []).length ? null : 'onglet Saisie vide'), live: live._err || ((live.Saisie || []).length ? null : 'onglet Saisie vide') };
   const params = readParams(fin['Paramètres'] || []);
   params.compta = readCompta(fin['Compta']);
+  params.rebate = readRebate(reb.Rebate);
   const raw = readDeposits(fin);
   // Un client ne compte qu'une fois : en cas de doublon, on garde la ligne au meilleur statut.
   const rank = { debloquee: 3, attente: 2, annulee: 1 };
@@ -353,7 +384,8 @@ async function partnerMetrics(p) {
       attente: round(sumIn(deps, month.start, month.end, 'attente')),
       annulees: round(sumIn(deps, month.start, month.end, 'annulee')),
       depots: countIn(deps, month.start, month.end, 'debloquee'),
-      projection: round(eco.ca / monthElapsed * monthDays),
+      // La rente relevée est comptée telle quelle : seule la partie CPA est extrapolée au rythme du mois.
+      projection: round((eco.cpa !== undefined ? eco.cpa : eco.ca) / monthElapsed * monthDays + (eco.rente || 0)),
       rythmeNecessaire: round(Math.max(0, objectifMois - eco.ca) / Math.max(1, monthDays - monthElapsed + 1)),
       statut: statusVsPace(eco.ca, objectifMois, monthElapsed, monthDays),
       precedent: { key: pm.key, ...ecoPrev }
@@ -368,6 +400,14 @@ async function partnerMetrics(p) {
       statut: statusVsPace(caQ, params.objectifQuinzaine, qElapsed, qDays),
       jours_detail: dailySeries(deps, funnelTg, funnelLive, q.start, q.end)
     },
+    // « Ta rente » : rebate récurrent généré par les clients actifs (déposants non annulés depuis le lancement).
+    rente: params.rebate ? {
+      mois: eco.rente || 0, precedent: ecoPrev.rente || 0, moisPrecedent: pm.key,
+      dernierReleve: params.rebate.dernierReleve,
+      clientsActifs: deps.filter(d => d.statut !== 'annulee').length,
+      pct: eco.pct || params.pctPartner, part: round((eco.pct || params.pctPartner) * (eco.rente || 0)),
+      parLot: RENTE_PAR_LOT
+    } : null,
     funnel: {
       jours: days30,
       derniereSaisieTelegram: lastTg || null,
@@ -446,4 +486,4 @@ function agencyView(list) {
   };
 }
 
-module.exports = { partnerMetrics, partnerView, agencyView, todayIso };
+module.exports = { partnerMetrics, partnerView, agencyView, todayIso, readRebate, readCompta, monthEconomics, monthOf };
