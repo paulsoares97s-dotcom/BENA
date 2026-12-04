@@ -126,8 +126,11 @@ function readLives(rows) {
 // Onglet « Rebate » du fichier Telegram Tracking : une ligne par relevé du portail broker
 // (date, total affiché, gagné depuis le relevé précédent). La rente d'un mois = somme des gains datés dans ce mois.
 // On vérifie le titre de l'onglet : la lecture publique renvoie le 1er onglet du fichier quand « Rebate » n'existe pas.
-const RENTE_PAR_LOT = 6; // $ par lot tradé (rapport « Ton mois »)
-function readRebate(rows) {
+// PuPrime (100 % rebate, plus aucun CPA) : onglet « Rebate PuPrime » du fichier Finance, rempli depuis la Base dépôts
+// (date, lots tradés, rebate = lots × 35 $). Les deux sources s'additionnent dans « Ta rente ».
+const RENTE_PAR_LOT = 6; // $ par lot tradé chez Axi (rapport « Ton mois »)
+const RENTE_PAR_LOT_PUPRIME = 35; // $ par lot tradé chez PuPrime
+function readRebate(rows, broker) {
   rows = rows || [];
   if (!rows.length || !norm(rows[0] && rows[0][0]).startsWith('rebate')) return null;
   const head = rows.findIndex(r => r && norm(r[0]) === 'date');
@@ -139,11 +142,23 @@ function readRebate(rows) {
     if (!d) continue;
     const gain = asNumber(r[2]);
     parMois[d.slice(0, 7)] = (parMois[d.slice(0, 7)] || 0) + gain;
-    releves.push({ date: d, gain: round(gain) });
+    const rel = { date: d, gain: round(gain) };
+    if (broker) { rel.broker = broker; rel.lots = round(asNumber(r[1])); }
+    releves.push(rel);
     if (!dernier || d > dernier) dernier = d;
   }
   releves.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   return { parMois, releves, total: round(releves.reduce((s, x) => s + x.gain, 0)), dernierReleve: dernier };
+}
+// Rente totale = rebate Axi + rebate PuPrime. Sans relevé PuPrime, le résultat est identique à la rente Axi seule.
+function mergeRebates(axi, pu) {
+  if (!pu || !pu.releves.length) return axi;
+  const base = axi || { parMois: {}, releves: [], total: 0, dernierReleve: null };
+  const parMois = Object.assign({}, base.parMois);
+  Object.keys(pu.parMois).forEach(k => { parMois[k] = (parMois[k] || 0) + pu.parMois[k]; });
+  const releves = base.releves.concat(pu.releves).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const dernier = [base.dernierReleve, pu.dernierReleve].filter(Boolean).sort().pop() || null;
+  return { parMois, releves, total: round(base.total + pu.total), dernierReleve: dernier, puprime: pu.parMois };
 }
 
 // ---------- Agrégats ----------
@@ -302,16 +317,17 @@ function anomaliesFor(deps, today, partnerName, cutoff) {
 // ---------- Point d'entrée : un partenaire ----------
 async function partnerMetrics(p) {
   const today = todayIso();
-  const [fin, tg, reb, live] = await Promise.all([
+  const [fin, tg, reb, rebPu, live] = await Promise.all([
     readTabs(p.finance, ['Paramètres', ...BROKERS, 'Compta']),
     p.telegram ? readTabs(p.telegram, ['Saisie']).catch(e => ({ _err: String(e.message || e) })) : { _err: 'aucun fichier Telegram' },
     p.telegram ? readTabs(p.telegram, ['Rebate']).catch(() => ({})) : {},
+    readTabs(p.finance, ['Rebate PuPrime']).catch(() => ({})),
     p.live ? readTabs(p.live, ['Saisie']).catch(e => ({ _err: String(e.message || e) })) : { _err: 'aucun fichier Live' }
   ]);
   const sourceIssues = { telegram: tg._err || ((tg.Saisie || []).length ? null : 'onglet Saisie vide'), live: live._err || ((live.Saisie || []).length ? null : 'onglet Saisie vide') };
   const params = readParams(fin['Paramètres'] || []);
   params.compta = readCompta(fin['Compta']);
-  params.rebate = readRebate(reb.Rebate);
+  params.rebate = mergeRebates(readRebate(reb.Rebate), readRebate(rebPu['Rebate PuPrime'], 'PUPrime'));
   const raw = readDeposits(fin);
   // Un client ne compte qu'une fois : en cas de doublon, on garde la ligne au meilleur statut.
   const rank = { debloquee: 3, attente: 2, annulee: 1 };
@@ -410,7 +426,9 @@ async function partnerMetrics(p) {
       nouveauxClients: deps.filter(d => d.statut !== 'annulee' && inRange(d.date, month.start, month.end)).length,
       total: params.rebate.total, releves: params.rebate.releves.slice(0, 8),
       pct: eco.pct || params.pctPartner, part: round((eco.pct || params.pctPartner) * (eco.rente || 0)),
-      parLot: RENTE_PAR_LOT
+      parLot: RENTE_PAR_LOT,
+      // Présent seulement dès le premier relevé PuPrime : la fiche détaille alors Axi / PuPrime.
+      puprime: params.rebate.puprime ? { mois: round(params.rebate.puprime[month.key] || 0), parLot: RENTE_PAR_LOT_PUPRIME } : null
     } : null,
     funnel: {
       jours: days30,
@@ -490,4 +508,4 @@ function agencyView(list) {
   };
 }
 
-module.exports = { partnerMetrics, partnerView, agencyView, todayIso, readRebate, readCompta, monthEconomics, monthOf };
+module.exports = { partnerMetrics, partnerView, agencyView, todayIso, readRebate, mergeRebates, readCompta, monthEconomics, monthOf };

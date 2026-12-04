@@ -743,10 +743,11 @@ function renteSheet(p) {
     '<p class="sheet-n">' + cap(mName(m.key)) + ' en est au jour ' + m.ecoules + ' sur ' + m.jours + ' : la barre se remplit à chaque relevé.</p>' +
     '<div class="sh"><h2>' + n0(n) + ' client' + (n > 1 ? 's actifs' : ' actif') + '</h2>' + (nv ? '<span class="pos">+' + n0(nv) + ' en ' + mName(m.key) + '</span>' : '') + '</div>' +
     '<div class="sec"><div class="glass"><div class="rdots" role="img" aria-label="' + n0(n) + ' clients actifs' + (nv ? ', dont ' + n0(nv) + ' arrivés en ' + mName(m.key) : '') + '">' + dots + (n > shown ? '<span>+ ' + n0(n - shown) + '</span>' : '') + '</div>' +
-      '<div class="rente-t">Un point, un client qui trade. Chaque lot qu\'il trade te rapporte ' + n0(r.parLot) + ' $, tant qu\'il reste actif.</div></div></div>' +
+      '<div class="rente-t">Un point, un client qui trade. Chaque lot qu\'il trade te rapporte ' + n0(r.parLot) + ' $' + (r.puprime ? ' chez Axi et ' + n0(r.puprime.parLot) + ' $ chez PuPrime' : '') + ', tant qu\'il reste actif.</div>' +
+      (r.puprime ? '<div class="rente-t">' + cap(mName(m.key)) + ' : ' + money(Math.max(0, r.mois - r.puprime.mois)) + ' chez Axi, ' + money(r.puprime.mois) + ' chez PuPrime.</div>' : '') + '</div></div>' +
     '<div class="sh"><h2>Relevés</h2><span>portail du broker</span></div>' +
     '<div class="sec"><div class="glass" style="padding-top:6px;padding-bottom:6px">' +
-      (r.releves && r.releves.length ? r.releves.map(x => srow(dS(x.date), '<span' + (x.date >= m.start ? ' class="goldt"' : '') + '>+ ' + money(x.gain) + '</span>')).join('') : '<div class="empty">Pas encore de relevé</div>') +
+      (r.releves && r.releves.length ? r.releves.map(x => srow(dS(x.date) + (x.broker === 'PUPrime' ? ' · PuPrime' : ''), '<span' + (x.date >= m.start ? ' class="goldt"' : '') + '>+ ' + money(x.gain) + '</span>')).join('') : '<div class="empty">Pas encore de relevé</div>') +
       '<div class="stmt-r rtot"><span>Depuis ton lancement</span><span class="v goldt">' + money(r.total) + '</span></div></div></div>';
 }
 
