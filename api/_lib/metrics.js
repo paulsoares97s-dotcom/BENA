@@ -132,16 +132,18 @@ function readRebate(rows) {
   if (!rows.length || !norm(rows[0] && rows[0][0]).startsWith('rebate')) return null;
   const head = rows.findIndex(r => r && norm(r[0]) === 'date');
   if (head < 0) return null;
-  const parMois = {};
+  const parMois = {}, releves = [];
   let dernier = null;
   for (let i = head + 1; i < rows.length; i++) {
     const r = rows[i], d = r && asDate(r[0]);
     if (!d) continue;
     const gain = asNumber(r[2]);
     parMois[d.slice(0, 7)] = (parMois[d.slice(0, 7)] || 0) + gain;
+    releves.push({ date: d, gain: round(gain) });
     if (!dernier || d > dernier) dernier = d;
   }
-  return { parMois, dernierReleve: dernier };
+  releves.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return { parMois, releves, total: round(releves.reduce((s, x) => s + x.gain, 0)), dernierReleve: dernier };
 }
 
 // ---------- Agrégats ----------
@@ -405,6 +407,8 @@ async function partnerMetrics(p) {
       mois: eco.rente || 0, precedent: ecoPrev.rente || 0, moisPrecedent: pm.key,
       dernierReleve: params.rebate.dernierReleve,
       clientsActifs: deps.filter(d => d.statut !== 'annulee').length,
+      nouveauxClients: deps.filter(d => d.statut !== 'annulee' && inRange(d.date, month.start, month.end)).length,
+      total: params.rebate.total, releves: params.rebate.releves.slice(0, 8),
       pct: eco.pct || params.pctPartner, part: round((eco.pct || params.pctPartner) * (eco.rente || 0)),
       parLot: RENTE_PAR_LOT
     } : null,
