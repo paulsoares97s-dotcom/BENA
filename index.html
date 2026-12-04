@@ -826,7 +826,7 @@ function deposits(p) {
     const b = x.broker === 'PUPrime' ? ['pu', 'PU'] : x.broker === 'RaiseFX' ? ['rf', 'RF'] : ['ax', 'AX'];
     h += '<div class="row"><div class="ava" style="background:linear-gradient(145deg,hsla(' + hu + ',55%,55%,.55),hsla(' + ((hu + 40) % 360) + ',60%,30%,.35));box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)">' + esc(initials(x.name)) + '<span class="b b-' + b[0] + '">' + b[1] + '</span></div>' +
       '<div class="row-m"><div class="row-t">' + esc(x.name) + '</div><div class="row-s">' + esc(x.broker) + (x.depot ? ' · dépôt ' + money(x.depot) : '') + (x.setter ? ' · ' + esc(x.setter) : '') + '</div></div>' +
-      '<div class="row-v"><div class="row-a' + (x.statut === 'annulee' ? ' strike' : x.statut === 'debloquee' ? ' goldt' : '') + '">' + (x.statut === 'debloquee' ? '+' : '') + money(x.commission) + '</div><div class="row-b ' + st[1] + '">' + st[0] + '</div></div></div>';
+      '<div class="row-v"><div class="row-a' + (x.statut === 'annulee' ? ' strike' : x.statut === 'debloquee' ? ' goldt' : '') + '">' + (x.broker === 'PUPrime' && !x.commission && x.statut !== 'annulee' ? 'Rente' : (x.statut === 'debloquee' ? '+' : '') + money(x.commission)) + '</div><div class="row-b ' + st[1] + '">' + st[0] + '</div></div></div>';
   });
   if (all.length > list.length) h += '<button class="more" id="dep-more">Voir plus</button>';
   el.innerHTML = h;
