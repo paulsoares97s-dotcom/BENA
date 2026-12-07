@@ -14,7 +14,8 @@ async function partners() {
     .filter(r => r && asText(r[0]) && asText(r[0]).toLowerCase() !== 'slug')
     .map(r => ({
       slug: asText(r[0]).toLowerCase(), name: asText(r[1]), token: asText(r[2]),
-      finance: asText(r[3]), live: asText(r[4]), statut: asText(r[5]).toLowerCase(), telegram: asText(r[6])
+      finance: asText(r[3]), live: asText(r[4]), statut: asText(r[5]).toLowerCase(), telegram: asText(r[6]),
+      sharkbrain: asText(r[7]) // lien privé de son espace partenaire SharkBrain (facultatif)
     }))
     // « historique » = partenaire parti : ses dépôts restent comptés côté agence (quinzaine, encaissements,
     // Historique), mais il disparaît de l'Accueil et son lien personnel ne marche plus.
